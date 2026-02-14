@@ -1,0 +1,2247 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report MustUnderstand="df" xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner" xmlns:df="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition/defaultfontfamily" xmlns:am="http://schemas.microsoft.com/sqlserver/reporting/authoringmetadata">
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportServerUrl>https://corpsmap20.insightinvestments.com/ReportServer</rd:ReportServerUrl>
+  <rd:ReportID>60a30e21-b268-497d-ae9a-c7fdb53d6b9a</rd:ReportID>
+  <Description>Version: 20251113</Description>
+  <am:AuthoringMetadata>
+    <am:CreatedBy>
+      <am:Name>SSDTRS</am:Name>
+      <am:Version>17.14.36414.22</am:Version>
+    </am:CreatedBy>
+    <am:UpdatedBy>
+      <am:Name>MSRB</am:Name>
+      <am:Version>15.1.30001.02</am:Version>
+    </am:UpdatedBy>
+    <am:LastModifiedTimestamp>2025-12-16T23:40:26.1385775Z</am:LastModifiedTimestamp>
+  </am:AuthoringMetadata>
+  <df:DefaultFontFamily>Segoe UI</df:DefaultFontFamily>
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="DataSource1">
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <DataSourceReference>/Data Sources/AMOS360</DataSourceReference>
+      <rd:DataSourceID>21b4efed-ea0f-4418-9009-1211db013a1c</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="DataSet1">
+      <Query>
+        <DataSourceName>DataSource1</DataSourceName>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+        <CommandText>-- 20251113 Rev2 SQL code
+
+
+
+SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED
+;
+WITH
+cte_master
+as
+    (
+        SELECT 
+    a.ACC_Id
+      FROM [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+    inner join amos.TBL_Account a
+        on MAL_AccountId = ACC_Id
+    where 
+        a.ACC_Name like '%MASTER%ACCOUNT%' 
+        and a.ACC_Name not like '%test%'
+        and a.ACC_IsActive = 1
+    group by a.ACC_Id
+    )
+,
+cte_LoginAll_360
+AS
+    (
+    SELECT 
+          l.LGN_Username,
+          Count(l.LGN_Username) cntLGN_UsernameAll,
+          MIN(l.LGN_Date) minLoginDate,
+          au.ID UserId
+      FROM amos.TBL_LoginAttempt l
+      INNER JOIN [AMOS360].[amos].[AspNetUsers] au--dbo.aspnet_Users au
+        ON l.LGN_Username = au.UserName
+      WHERE 
+        l.LGN_Username NOT IN ('amosapitester','YOURUSERNAME','?','')
+        AND l.LGN_Successful = 1
+      GROUP BY 
+        l.[LGN_Username],
+        au.Id
+    )
+,
+cte_Login90_360
+AS
+    (
+    SELECT 
+          l.LGN_Username,
+          Count(l.LGN_Username) cntLGN_Username90,
+          MIN(l.LGN_Date) minLoginDate90,
+          MAX(l.LGN_Date) maxLoginDate90,
+          au.ID UserId
+      FROM amos.TBL_LoginAttempt l
+      INNER JOIN [AMOS360].[amos].[AspNetUsers] au
+        ON l.LGN_Username = au.UserName
+      WHERE 
+        l.LGN_Username NOT IN ('amosapitester','YOURUSERNAME','?','')
+        AND l.LGN_Successful = 1
+        AND DATEDIFF(DAY,l.[LGN_Date],GETDATE()) &lt; 91
+      GROUP BY 
+        l.[LGN_Username],
+        au.Id
+    )
+,
+cte_Login_360
+AS
+    (
+    SELECT 
+          l.LGN_Username,
+          Count(l.LGN_Username) cntLGN_Username,
+          MIN(l.LGN_Date) minLoginDate,
+          MAX(l.LGN_Date) maxLoginDate,
+          au.Id AS UserId
+      FROM amos.TBL_LoginAttempt l
+      INNER JOIN [AMOS360].[amos].[AspNetUsers] au
+        ON l.LGN_Username = au.UserName
+      WHERE 
+        l.LGN_Username NOT IN ('amosapitester','YOURUSERNAME','?','')
+        AND l.LGN_Successful = 1
+      GROUP BY 
+        l.[LGN_Username],
+        au.Id
+    )
+,
+cte_UserData_360
+AS
+(
+SELECT 
+    a.ACC_Id as [First Account Id],
+    a.acc_name    as [First Account Name],
+    u.USE_Id as [User Id],
+    u.USE_FirstName as [First Name],
+    u.USE_LastName as [Last Name], 
+    au.Email,
+    au.UserName as Username,
+    cte_LoginAll_360.LGN_Username Login_username,
+    LGN.LGN_Username,
+    au.LastLoginDate as [Last Activity Date]
+    ,
+    CASE u.USE_UserTypeId 
+        WHEN 1 THEN 'System Admin' 
+        WHEN 2 THEN 'Insight User' 
+        ELSE 'Customer User' 
+        END AS [User Type]
+    ,
+    (
+    SELECT CAST(r.ROL_Name + '; ' as nvarchar(max))
+    FROM amos.MTBL_User_Role m
+    INNER JOIN amos.TBL_Role r 
+        ON r.rol_id = m.MUR_RoleId
+    INNER JOIN amos.MTBL_User_Account ua
+        ON m.MUR_UserId = ua.MUA_UserId
+    WHERE ua.MUA_AccountId = a.ACC_Id 
+        AND ua.MUA_UserId = u.USE_Id
+        AND r.ROL_SecurityTypeId in (1,3) -- 20251113 was 1, is 1,3
+    FOR XML PATH ('')
+    ) AS [User Roles]
+    ,ISNULL
+        (
+            (
+            SELECT top 1 concat(u.USE_FirstName, ' ', u.USE_LastName) 
+            FROM amos.TBL_User u 
+            WHERE u.USE_Id = a.ACC_SalesRepUserId
+            )
+            ,'Unavailable'
+        ) AS [Account Sales Rep] 
+    ,u.USE_CreatedDate [Create/Added Date] 
+    ,CASE
+        WHEN cte_LoginAll_360.cntLGN_UsernameAll &gt; 0 THEN cte_LoginAll_360.cntLGN_UsernameAll
+        ELSE 0
+        END cntUsernameAll 
+    ,CASE 
+        WHEN cte_Login90_360.cntLGN_Username90 &gt; 0 THEN cte_Login90_360.cntLGN_Username90
+        ELSE 0
+        END cntUsername90 
+    ,ISNULL(FORMAT(cte_LoginAll_360.minLoginDate,'yyyy-MM-dd hh:mm:ss'),'') minLoginDateAll
+    ,ISNULL(FORMAT(cte_Login90_360.minLoginDate90,'yyyy-MM-dd hh:mm:ss'),'') minLoginDate90
+    ,ISNULL(FORMAT(cte_Login90_360.maxLoginDate90,'MM/dd/yyyy'),'') maxLoginDate90
+    ,ISNULL(FORMAT(cte_Login_360.minLoginDate,'yyyy-MM-dd hh:mm:ss'),'') minLoginDate
+    ,ISNULL(FORMAT(cte_Login_360.maxLoginDate,'MM/dd/yyyy'),FORMAT(au.LastLoginDate,'MM/dd/yyyy')) maxLoginDate
+    ,CAST(u.USE_CreatedDate AS DATE) CreateDate
+    ,u.USE_MembershipUserID GUID_UserID 
+FROM amos.tbl_user u
+INNER JOIN [amos].[AspNetUsers] au 
+    ON au.Id = u.USE_MembershipUserId
+    AND au.IsActive=1
+INNER JOIN amos.tbl_account a 
+    ON a.acc_id = 
+        (
+        SELECT TOP 1 
+            a.ACC_Id 
+        FROM amos.TBL_Account a
+        INNER JOIN amos.MTBL_User_Account ua 
+        ON ua.MUA_AccountId = a.acc_id
+        WHERE 
+        ua.MUA_UserId = u.USE_Id 
+        AND a.ACC_IsActive = 1  
+        AND a.ACC_IsDeleted = 0
+        ORDER BY a.ACC_Id
+        )
+Full JOIN cte_LoginAll_360
+    ON u.USE_MembershipUserId = cte_LoginAll_360.UserId
+LEFT JOIN cte_Login90_360
+    ON u.USE_MembershipUserId = cte_Login90_360.UserId
+LEFT JOIN cte_Login_360
+    ON u.USE_MembershipUserId = cte_Login_360.UserId
+LEFT JOIN
+    (
+    SELECT 
+    [LGN_Username]
+    FROM amos.TBL_LoginAttempt
+    GROUP BY [LGN_Username]
+    ) LGN
+    ON au.Email = LGN.LGN_Username
+where u.USE_IsDeleted = 0 
+and u.USE_UserTypeId = 3 --IN (select UserTypeId from @userTypes) -- Customer users only.
+and exists (SELECT a.ACC_Id
+             FROM amos.TBL_Account a
+             INNER JOIN amos.MTBL_User_Account ua 
+                ON ua.MUA_AccountId = a.acc_id
+             WHERE 
+                ua.MUA_UserId = u.USE_Id 
+                AND a.ACC_IsActive = 1 
+                AND a.ACC_IsDeleted = 0)
+) 
+--------------------------------
+---- test code
+--SELECT * FROM cte_UserData_360 WHERE [User Id]=2277 --WHERE cte_UserData_360.[Last Name] LIKE '%wackley%'
+--------------------------------
+,
+cte_rpt_360
+AS
+(
+SELECT 
+[First Account Id]
+      ,[First Account Name]
+      ,[User Id]
+      ,[First Name]
+      ,[Last Name]
+      ,[Email]
+      ,[Username]
+      ,[Login_username]
+      ,[LGN_Username]
+      ,FORMAT([Last Activity Date],'yyyy-MM-dd hh:mm:ss') [Last Activity Date]
+      ,[User Type]
+      ,convert(VARCHAR(40),LEFT([User Roles],40)) as [User Roles]
+      ,[Account Sales Rep]
+      ,FORMAT([Create/Added Date],'yyyy-MM-dd hh:mm:ss') [Create/Added Date]
+      ,[cntUsernameAll]
+      ,[cntUsername90]
+      ,FORMAT(CAST([minLoginDateAll] AS SMALLDATETIME),'yyyy-MM-dd hh:mm:ss') [minLoginDateAll]
+      ,FORMAT(CAST([minLoginDate90] AS SMALLDATETIME),'yyyy-MM-dd hh:mm:ss') [minLoginDate90]
+      ,FORMAT(CAST([maxLoginDate90] AS SMALLDATETIME),'yyyy-MM-dd hh:mm:ss') [maxLoginDate90]
+      ,FORMAT(CAST([minLoginDate] AS SMALLDATETIME),'yyyy-MM-dd hh:mm:ss') [minLoginDate]
+      ,FORMAT(CAST([maxLoginDate] AS SMALLDATETIME),'yyyy-MM-dd hh:mm:ss') [maxLoginDate]
+      ,FORMAT([CreateDate],'yyyy-MM-dd hh:mm:ss') [CreateDate] 
+      ,[GUID_UserID]
+FROM cte_UserData_360
+)
+---------------------------
+-- test code
+--SELECT * FROM cte_rpt_360 Where [User Id]=2277
+---------------------------
+,
+cte_xtbl
+AS
+    (
+    SELECT 
+        u.USE_LastName+', '+u.USE_FirstName AS [User_Name],    
+        a.ACC_Id, 
+        a.ACC_Name,
+        u.USE_Id [User_ID],
+        s.[Name] UserType
+    FROM amos.TBL_Account a
+    INNER JOIN amos.MTBL_User_Account ua 
+        ON ua.MUA_AccountId = a.acc_id
+    INNER JOIN amos.TBL_User u
+        ON ua.MUA_UserId = u.USE_Id 
+    INNER JOIN 
+        (
+        SELECT [USE_Id]
+              ,[USE_IsDeleted]
+              ,[USE_UserTypeId]
+          FROM [AMOS360].[amos].[TBL_User]
+          WHERE USE_IsDeleted=0
+        ) b
+        ON u.USE_Id = b.USE_Id
+        AND b.USE_IsDeleted = 000
+    INNER JOIN amos.LTBL_SecurityTypes s
+        ON s.ID = b.USE_UserTypeId
+    WHERE 
+        a.ACC_IsActive = 1  
+        AND a.ACC_IsDeleted = 0
+        AND a.ACC_Id IN 
+        (
+        SELECT ACC_Id
+        FROM cte_master
+        )
+    )
+,
+cte_rpt1_360
+AS
+(
+SELECT 
+    [First Account Id]
+    ,CONVERT(VARCHAR(100),[First Account Name]) [First Account Name]
+    ,[User Id]
+    ,CONVERT(VARCHAR(25),[First Name]) [First Name]
+    ,CONVERT(VARCHAR(25),[Last Name]) [Last Name]
+    ,CONVERT(VARCHAR(256),Email) Email
+    ,CONVERT(VARCHAR(256),Username) Username
+    ,ISNULL(CONVERT(VARCHAR(256),[Login_username]),'') [Login_username]
+    ,ISNULL(CONVERT(VARCHAR(256),LGN_Username),'') [LGN_Username]
+    ,CAST([Last Activity Date] AS DATE) [Last Activity Date]
+    ,[User Type]
+    ,CONVERT(VARCHAR(40),[User Roles]) [User Roles]
+    ,CONVERT(VARCHAR(60),[Account Sales Rep]) [Account Sales Rep]
+    ,CAST([Create/Added Date] AS DATE) [Create/Added Date]
+    ,[cntUsernameAll]
+    ,[cntUsername90]
+    ,CAST(minLoginDateAll AS DATE) minLoginDateAll
+    ,CAST(minLoginDate90 AS DATE) minLoginDate90
+    ,CAST(maxLoginDate90 AS DATE) maxLoginDate90
+    ,CAST(minLoginDate AS DATE) minLoginDate
+    ,CAST(maxLoginDate AS DATE) maxLoginDate
+    ,CAST(CreateDate AS DATE) CreateDate
+    ,[GUID_UserID]
+FROM cte_rpt_360
+)
+-----------------------------
+---- test code
+--SELECT * FROM cte_rpt1_360 where [User Id]=2277
+-----------------------------
+,
+cte_combined
+AS
+    (
+    SELECT 
+        'AMOS360' flag
+         ,r.[First Account Id]
+        ,IIF(ISNUMERIC(x.[User_ID]) = 1, x.ACC_Id, r.[First Account Id]) Acct
+        ,r.[First Account Name]
+        ,IIF(ISNUMERIC(x.[User_ID]) = 1, x.ACC_Name, r.[First Account Name]) Acct_Name
+        ,r.[User Id]
+        ,r.[First Name]
+        ,r.[Last Name]
+        ,r.Email
+        ,r.Username
+        ,r.Login_username
+        ,r.LGN_Username
+        ,r.[Last Activity Date]
+        ,r.[User Type]
+        ,r.[User Roles]
+        ,r.[Account Sales Rep]
+        ,r.[Create/Added Date]
+        ,r.cntUsernameAll
+        ,r.cntUsername90
+        ,r.minLoginDateAll
+        ,r.minLoginDate90
+        ,r.maxLoginDate90
+        ,r.minLoginDate
+        ,r.maxLoginDate
+        ,r.CreateDate
+        ,r.GUID_UserID
+        , x.ACC_Id
+        ,x.[User_ID]
+        ,ISNUMERIC(x.[User_ID]) Master_Acct
+        ,x.UserType
+    FROM cte_rpt1_360 r
+    LEFT JOIN cte_xtbl x
+        ON r.[User Id] = x.[User_ID]
+    )
+----------------------------
+---- test code
+--SELECT * FROM cte_combined where [User Id]=2277
+----------------------------
+,
+cte_combined2
+AS
+    (
+SELECT  distinct 
+         r.[First Account Id]
+        ,r.Acct
+        ,r.[First Account Name]
+        ,r.Acct_Name
+        ,r.[User Id]
+        ,r.[First Name]
+        ,r.[Last Name]
+        ,aspu.Email
+        ,aspu.UserName
+        ,'' Login_username --,r.Login_username
+        ,'' LGN_Username --,r.LGN_Username
+        ,MAX(r.[Last Activity Date]) [Last Activity Date]
+        ,r.[User Type]
+        ,r.[User Roles]
+        ,r.[Account Sales Rep]
+        ,r.CreateDate [Create/Added Date]
+        ,SUM(r.cntUsernameAll) cntUsernameAll
+        ,SUM(r.cntUsername90) cntUsername90
+        ,MIN(r.minLoginDateAll) minLoginDateAll
+        ,MIN(r.minLoginDate90) minLoginDate90
+        ,MAX(r.maxLoginDate90) maxLoginDate90
+        ,MIN(r.minLoginDate) minLoginDate
+        ,MAX(r.maxLoginDate) maxLoginDate
+        ,r.GUID_UserID
+FROM cte_combined r
+ LEFT JOIN amos.TBL_User usr 
+    ON r.[User Id] = usr.USE_Id
+ INNER JOIN amos.[AspNetUsers] aspu    
+ ON aspu.id = usr.USE_MembershipUserId
+ GROUP BY
+         r.[First Account Id]
+        ,r.Acct
+        ,r.[First Account Name]
+        ,r.Acct_Name
+        ,r.[User Id]
+        ,r.[First Name]
+        ,r.[Last Name]
+        ,aspu.Email
+        ,aspu.UserName
+        ,r.[User Type]
+        ,r.[User Roles]
+        ,r.[Account Sales Rep]
+        ,r.CreateDate
+        ,r.GUID_UserID    
+)
+----------------------
+-- test code
+--SELECT * FROM cte_combined2 where [User Id]=2277
+----------------------
+,
+cte_rtp2
+AS
+(
+SELECT 
+ r.[First Account Id]
+        ,r.Acct
+        ,r.[First Account Name]
+        ,r.Acct_Name
+        ,r.[User Id]
+        ,r.[First Name]
+        ,r.[Last Name]
+        ,r.Email
+        ,r.UserName
+        ,r.Login_username
+        ,r.LGN_Username
+        ,REPLACE(RIGHT(LEFT(r.[Last Activity Date],7),2) + '/' +RIGHT(r.[Last Activity Date],2) + '/' + LEFT(r.[Last Activity Date],4) ,'//','') AS [Last Activity Date]
+        ,r.[User Type]
+        ,r.[User Roles]
+        ,r.[Account Sales Rep]
+        ,REPLACE(RIGHT(LEFT(r.[Create/Added Date],7),2) + '/' +RIGHT(r.[Create/Added Date],2) + '/' + LEFT(r.[Create/Added Date],4) ,'//','') AS [Create/Added Date]
+        ,r.cntUsernameAll
+        ,r.cntUsername90
+        ,r.minLoginDateAll
+        ,r.minLoginDate90
+        ,r.maxLoginDate90
+        ,r.minLoginDate
+        ,REPLACE(RIGHT(LEFT(r.maxLoginDate,7),2) + '/' +RIGHT(r.maxLoginDate,2) + '/' + LEFT(r.maxLoginDate,4) ,'//','') AS maxLoginDate
+        ,r.GUID_UserID
+        ,r.IsActive
+FROM 
+    (
+    SELECT 
+             r.[First Account Id]
+            ,r.Acct
+            ,r.[First Account Name]
+            ,r.Acct_Name
+            ,r.[User Id]
+            ,r.[First Name]
+            ,r.[Last Name]
+            ,r.Email
+            ,r.UserName
+            ,r.Login_username
+            ,r.LGN_Username
+            ,ISNULL(REPLACE(r.[Last Activity Date],'1900-01-01',''),'')  [Last Activity Date]
+            ,r.[User Type]
+            ,r.[User Roles]
+            ,r.[Account Sales Rep]
+            ------------------------------------------------------------------------
+            -- 20251110
+            --,REPLACE(r.[Create/Added Date],'0001-01-01','')    [Create/Added Date]
+            ,r.[Create/Added Date]
+            ------------------------------------------------------------------------
+            ,ISNULL(r.cntUsernameAll,0) cntUsernameAll
+            ,r.cntUsername90
+            ,REPLACE(r.minLoginDateAll,'1900-01-01','') minLoginDateAll
+            ,REPLACE(r.minLoginDate90,'1900-01-01','') minLoginDate90
+            ,REPLACE(r.maxLoginDate90,'1900-01-01','')maxLoginDate90
+            ,REPLACE(r.minLoginDate,'1900-01-01','') minLoginDate
+            ,CASE 
+                WHEN LEFT(CONVERT(CHAR(4),r.maxLoginDate),4)='1900' THEN ''
+                WHEN r.maxLoginDate IS NULL THEN ''
+                ELSE CONVERT(CHAR(10),r.maxLoginDate)
+                END maxLoginDate
+            ,r.GUID_UserID
+            ,u.IsActive
+    FROM cte_combined2 r
+    INNER JOIN [AMOS360].[amos].[AspNetUsers] u
+        ON r.GUID_UserID = u.Id
+        AND u.IsActive = 1
+--where r.[User Id]=2277
+    ) r
+)
+-----------------------------
+-- test code
+--Select * from cte_rtp2 where [User Id]=2277
+-----------------------------
+SELECT 
+         r.[First Account Id]
+        ,r.Acct
+        ,r.[First Account Name]
+        ,r.Acct_Name
+        ,r.[User Id]
+        ,r.[First Name]
+        ,r.[Last Name]
+        ,r.Email
+        ,r.UserName
+        ,r.Login_username
+        ,r.LGN_Username
+        ,IIF(r.[Last Activity Date]=''
+            ,
+            (
+            CASE 
+            WHEN maxLoginDate &lt;&gt; '' THEN maxLoginDate
+            WHEN r.maxLoginDate = '' AND r.maxLoginDate90 &lt;&gt; '' THEN RIGHT(LEFT(r.maxLoginDate90,7),2) + '/' +  RIGHT(CONVERT(CHAR(10),r.maxLoginDate90),2) + '/' + LEFT(r.maxLoginDate90,4)
+            WHEN r.maxLoginDate = '' AND r.maxLoginDate90 = '' THEN CONVERT(CHAR(10),r.[Create/Added Date])
+            ELSE ''
+            END
+            )
+            ,
+            r.[Last Activity Date]) [Last Activity Date]
+        ,r.[User Type]
+        ,r.[User Roles]
+        ,r.[Account Sales Rep]
+        ,r.[Create/Added Date]
+        ,r.cntUsernameAll
+        ,r.cntUsername90
+        ,r.minLoginDateAll
+        ,r.minLoginDate90
+        ,r.maxLoginDate90
+        ,r.minLoginDate 
+        ,CASE 
+            WHEN maxLoginDate &lt;&gt; '' THEN maxLoginDate
+            WHEN r.maxLoginDate = '' AND r.maxLoginDate90 &lt;&gt; '' THEN RIGHT(LEFT(r.maxLoginDate90,7),2) + '/' +  RIGHT(CONVERT(CHAR(10),r.maxLoginDate90),2) + '/' + LEFT(r.maxLoginDate90,4)
+            WHEN r.maxLoginDate = '' AND r.maxLoginDate90 = '' THEN CONVERT(CHAR(10),r.[Create/Added Date])
+            ELSE ''
+            END maxLoginDate
+         ,r.GUID_UserID
+        ,r.IsActive
+FROM cte_rtp2 r 
+ORDER BY 
+    r.ACCT, 
+    r.[User ID]
+</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="First_Account_Id">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>First Account Id</DataField>
+        </Field>
+        <Field Name="Acct">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>Acct</DataField>
+        </Field>
+        <Field Name="First_Account_Name">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>First Account Name</DataField>
+        </Field>
+        <Field Name="Acct_Name">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Acct_Name</DataField>
+        </Field>
+        <Field Name="User_Id">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>User Id</DataField>
+        </Field>
+        <Field Name="First_Name">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>First Name</DataField>
+        </Field>
+        <Field Name="Last_Name">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Last Name</DataField>
+        </Field>
+        <Field Name="Email">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Email</DataField>
+        </Field>
+        <Field Name="UserName">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>UserName</DataField>
+        </Field>
+        <Field Name="Login_username">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Login_username</DataField>
+        </Field>
+        <Field Name="LGN_Username">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>LGN_Username</DataField>
+        </Field>
+        <Field Name="Last_Activity_Date">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Last Activity Date</DataField>
+        </Field>
+        <Field Name="User_Type">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>User Type</DataField>
+        </Field>
+        <Field Name="User_Roles">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>User Roles</DataField>
+        </Field>
+        <Field Name="Account_Sales_Rep">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Account Sales Rep</DataField>
+        </Field>
+        <Field Name="Create_Added_Date">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>Create/Added Date</DataField>
+        </Field>
+        <Field Name="cntUsernameAll">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>cntUsernameAll</DataField>
+        </Field>
+        <Field Name="cntUsername90">
+          <rd:TypeName>System.Int32</rd:TypeName>
+          <DataField>cntUsername90</DataField>
+        </Field>
+        <Field Name="minLoginDateAll">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>minLoginDateAll</DataField>
+        </Field>
+        <Field Name="minLoginDate90">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>minLoginDate90</DataField>
+        </Field>
+        <Field Name="maxLoginDate90">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>maxLoginDate90</DataField>
+        </Field>
+        <Field Name="minLoginDate">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>minLoginDate</DataField>
+        </Field>
+        <Field Name="maxLoginDate">
+          <rd:TypeName>System.String</rd:TypeName>
+          <DataField>maxLoginDate</DataField>
+        </Field>
+        <Field Name="GUID_UserID">
+          <rd:TypeName>System.Guid</rd:TypeName>
+          <DataField>GUID_UserID</DataField>
+        </Field>
+        <Field Name="IsActive">
+          <rd:TypeName>System.Boolean</rd:TypeName>
+          <DataField>IsActive</DataField>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Textbox Name="textbox1">
+            <rd:DefaultName>textbox1</rd:DefaultName>
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Active Users Report rev</Value>
+                    <Style>
+                      <FontFamily>Arial Black</FontFamily>
+                      <FontSize>24pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                      <Color>Maroon</Color>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style />
+              </Paragraph>
+            </Paragraphs>
+            <Height>0.43in</Height>
+            <Width>29.19793in</Width>
+            <Style>
+              <PaddingLeft>2pt</PaddingLeft>
+              <PaddingRight>2pt</PaddingRight>
+              <PaddingTop>2pt</PaddingTop>
+              <PaddingBottom>2pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Tablix Name="table1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.22917in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.86458in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.65625in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.89583in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>0.76042in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.45833in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.44792in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.54167in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.47917in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.11459in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>3.45833in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.76042in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.76042in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.71875in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.40625in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.64583in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox2">
+                          <rd:DefaultName>textbox2</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>First Account Id</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox3">
+                          <rd:DefaultName>Textbox3</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Account Id</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox5">
+                          <rd:DefaultName>Textbox5</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>First Account Name</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox7">
+                          <rd:DefaultName>Textbox7</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Acct Name</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox9">
+                          <rd:DefaultName>Textbox9</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>User Id</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox11">
+                          <rd:DefaultName>Textbox11</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>First Name</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox13">
+                          <rd:DefaultName>Textbox13</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Last Name</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox15">
+                          <rd:DefaultName>Textbox15</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Email</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox17">
+                          <rd:DefaultName>Textbox17</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>User Name</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox23">
+                          <rd:DefaultName>Textbox23</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>User Type</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox25">
+                          <rd:DefaultName>Textbox25</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>User Roles</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox27">
+                          <rd:DefaultName>Textbox27</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Account Sales Rep</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox4">
+                          <rd:DefaultName>Textbox4</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Created Date</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox45">
+                          <rd:DefaultName>Textbox45</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Last Activity Date</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox47">
+                          <rd:DefaultName>Textbox47</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Past 90 Day User</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox31">
+                          <rd:DefaultName>Textbox31</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>All Time User Logins</Value>
+                                  <Style>
+                                    <FontFamily>Tahoma</FontFamily>
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.21in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="First_Account_Id">
+                          <rd:DefaultName>First_Account_Id</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!First_Account_Id.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Acct">
+                          <rd:DefaultName>Acct</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Acct.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="First_Account_Name">
+                          <rd:DefaultName>First_Account_Name</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!First_Account_Name.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Acct_Name">
+                          <rd:DefaultName>Acct_Name</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Acct_Name.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="User_Id">
+                          <rd:DefaultName>User_Id</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!User_Id.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="First_Name">
+                          <rd:DefaultName>First_Name</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!First_Name.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Last_Name">
+                          <rd:DefaultName>Last_Name</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Last_Name.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Email">
+                          <rd:DefaultName>Email</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Email.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="UserName">
+                          <rd:DefaultName>UserName</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!UserName.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="User_Type">
+                          <rd:DefaultName>User_Type</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!User_Type.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="User_Roles">
+                          <rd:DefaultName>User_Roles</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!User_Roles.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Account_Sales_Rep">
+                          <rd:DefaultName>Account_Sales_Rep</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Account_Sales_Rep.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Create_Added_Date">
+                          <rd:DefaultName>Create_Added_Date</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Create_Added_Date.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Last_Activity_Date1">
+                          <rd:DefaultName>Last_Activity_Date1</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Last_Activity_Date.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="cntUsername901">
+                          <rd:DefaultName>cntUsername901</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!cntUsername90.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="cntUsernameAll">
+                          <rd:DefaultName>cntUsernameAll</rd:DefaultName>
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!cntUsernameAll.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember>
+                  <Visibility>
+                    <Hidden>true</Hidden>
+                  </Visibility>
+                </TablixMember>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="table1_Details_Group">
+                    <DataElementName>Detail</DataElementName>
+                  </Group>
+                  <TablixMembers>
+                    <TablixMember />
+                  </TablixMembers>
+                  <DataElementName>Detail_Collection</DataElementName>
+                  <DataElementOutput>Output</DataElementOutput>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>DataSet1</DataSetName>
+            <Top>0.43in</Top>
+            <Height>0.43in</Height>
+            <Width>29.19793in</Width>
+            <ZIndex>1</ZIndex>
+            <Style />
+          </Tablix>
+        </ReportItems>
+        <Height>0.86in</Height>
+        <Style />
+      </Body>
+      <Width>29.25in</Width>
+      <Page>
+        <LeftMargin>1in</LeftMargin>
+        <RightMargin>1in</RightMargin>
+        <TopMargin>1in</TopMargin>
+        <BottomMargin>1in</BottomMargin>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>4</NumberOfColumns>
+      <NumberOfRows>2</NumberOfRows>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Language>en-US</Language>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+</Report>

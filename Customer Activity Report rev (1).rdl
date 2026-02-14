@@ -1,0 +1,2868 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report MustUnderstand="df" xmlns="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner" xmlns:df="http://schemas.microsoft.com/sqlserver/reporting/2016/01/reportdefinition/defaultfontfamily" xmlns:am="http://schemas.microsoft.com/sqlserver/reporting/authoringmetadata">
+  <am:AuthoringMetadata>
+    <am:CreatedBy>
+      <am:Name>SSDTRS</am:Name>
+      <am:Version>17.14.36414.22</am:Version>
+    </am:CreatedBy>
+    <am:UpdatedBy>
+      <am:Name>SSDTRS</am:Name>
+      <am:Version>17.14.36414.22</am:Version>
+    </am:UpdatedBy>
+    <am:LastModifiedTimestamp>2025-11-04T17:21:29.4938356Z</am:LastModifiedTimestamp>
+  </am:AuthoringMetadata>
+  <df:DefaultFontFamily>Segoe UI</df:DefaultFontFamily>
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="DataSource1">
+      <ConnectionProperties>
+        <DataProvider>SQL</DataProvider>
+        <ConnectString>Data Source=a360-db-01;Initial Catalog=AMOS360</ConnectString>
+        <IntegratedSecurity>true</IntegratedSecurity>
+      </ConnectionProperties>
+      <rd:SecurityType>Integrated</rd:SecurityType>
+      <rd:DataSourceID>1ba7adf4-b20a-4002-a0ba-54dfe7ffddb3</rd:DataSourceID>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="DataSet1">
+      <Query>
+        <DataSourceName>DataSource1</DataSourceName>
+        <CommandText>-- 20251030 WIP CustomerActivityReport
+
+declare @dateFormat int = 101 -- Date format MM/DD/YYYY
+ 
+declare @userTypes table (UserTypeId tinyint)
+--insert into @userTypes values(1),(2) -- Insight users
+insert into @userTypes values(3) -- Customers
+
+declare @userActivityByAccountDayType table(AccountId int, UserId int, ADate date, ActivityType nvarchar(20), ActivityAmount int)
+
+
+-- Edited something
+insert into @userActivityByAccountDayType
+select al.AUD_AccountId, u.USE_Id, CONVERT(DATE,al.AUD_Date) AS ADate, 'Audit' ActivityType, count(*) ActivityAmount
+from AMOS360.amos.TBL_User u
+join AMOS360.amos.TBL_AuditLog al on al.AUD_UserId = u.USE_Id
+where u.USE_UserTypeId = 3 and al.AUD_AccountId is not null
+group by al.AUD_AccountId, u.USE_Id, CONVERT(DATE,al.AUD_Date)
+
+
+-- Submitted a packing slip
+insert into @userActivityByAccountDayType
+select ps.PAC_AccountId, u.USE_Id, CONVERT(DATE,ps.PAC_CreatedDate) AS ADate, 'Packing Slip' ActivityType, count(*) ActivityAmount
+from AMOS360.amos.TBL_User u
+join AMOS360.amos.TBL_PackingSlip ps on ps.PAC_CreatedBy = u.USE_Id
+where u.USE_UserTypeId = 3
+group by ps.PAC_AccountId, u.USE_Id, CONVERT(DATE,ps.PAC_CreatedDate)
+
+
+-- Submitted a ticket
+insert into @userActivityByAccountDayType
+select t.TIC_AccountId, u.USE_Id, CONVERT(DATE,t.TIC_CreatedDate) AS ADate, 'Ticket' ActivityType, count(*) ActivityAmount
+from AMOS360.amos.TBL_User u
+join AMOS360.amos.TBL_Ticket t on t.TIC_CreatedBy = u.USE_Id
+where u.USE_UserTypeId = 3
+group by t.TIC_AccountId, u.USE_Id, CONVERT(DATE,t.TIC_CreatedDate)
+
+;
+WITH
+cte_s1
+AS
+    (
+    SELECT 
+          a.[AUD_AccountId] AUS_AccountId
+         ,a.[AUD_UserId] USE_Id
+         ,CAST(a.[AUD_Date] AS DATE) [ADate]
+         ,'Search' ActivityType
+         ,COUNT(*) ActivityAmount
+    FROM [AMOS360].[amos].[TBL_AuditLog] a
+    INNER JOIN [AMOS360].[amos].[TBL_Search] s
+        ON a.[AUD_AccountId] = [SEA_AccountId]
+        AND a.[AUD_ContentTypeId] = S.[SEA_ContentType]
+        AND s.SEA_IsDeleted = 0
+    GROUP BY 
+            a.[AUD_AccountId]
+          ,a.[AUD_UserId]
+          ,CAST(a.[AUD_Date] AS DATE)
+    )
+--,
+--cte_s0 --20240621 TO BE RETIRED, LEGACY CODE
+--AS
+--    (
+--    SELECT 
+--        aa.AUS_AccountId , 
+--        u.USE_Id, 
+--        CONVERT(DATE,aa.AUS_SearchDate) AS ADate, 
+--        'Search' ActivityType, 
+--        count(*) ActivityAmount
+--    FROM AMOS360.amos.TBL_User u
+--    INNER JOIN LW_AMOS.amos.TBL_AuditSearch aa 
+--        ON aa.AUS_UserId = u.USE_Id
+--    WHERE
+--        u.USE_UserTypeId = 3 AND aa.AUS_UserId=1936
+--    GROUP BY
+--        aa.AUS_AccountId, 
+--        u.USE_Id, 
+--        CONVERT(DATE,aa.AUS_SearchDate)
+--    )
+--,
+--cte_s
+--AS
+--    (
+--        SELECT 
+--        ISNULL(s1.AUS_AccountId, s0.AUS_AccountId) AUS_AccountId,
+--        ISNULL(s1.USE_Id,s0.USE_Id) USE_Id,
+--        'Search' ActivityType,
+--        ISNULL(s1.ADate, s0.ADate) ADate,
+--        ISNULL(s1.ActivityAmount, s0.ActivityAmount) ActivityAmount
+--    FROM cte_s1 s1
+--    FULL JOIN cte_s0 s0
+--        ON s1.ADate = s0.ADate
+--        AND s1.AUS_AccountId = s0.AUS_AccountId
+--    WHERE 
+--        (s1.ADate IS NULL And S1.AUS_AccountId IS NULL)
+--        OR 
+--        (S0.ADate IS NULL AND s0.ActivityAmount IS NULL)
+--    UNION 
+--        SELECT --20240621 TO BE RETIRED, LEGACY CODE
+--        s1.AUS_AccountId, 
+--        s1.USE_Id,
+--        'Search' ActivityType,
+--        s1.ADate, 
+--        IIF(s1.ActivityAmount &gt;= s0.ActivityAmount, s1.ActivityAmount, s0.ActivityAmount) ActivityAmount
+--    FROM cte_s1 s1
+--    INNER JOIN cte_s0 s0
+--        ON s1.ADate = s0.ADate
+--        AND s1.AUS_AccountId = s0.AUS_AccountId
+--    )
+--INSERT @userActivityByAccountDayType
+--SELECT 
+--    s.AUS_AccountId,
+--    S.USE_Id,
+--    CAST(s.ADate AS DATE) ADate,    
+--    s.ActivityType,
+--    s.ActivityAmount
+--FROM cte_s s
+--------------------------------------
+INSERT @userActivityByAccountDayType
+select 
+    accounts.MUA_AccountId as [Account Id],
+    u.USE_Id, 
+    CONVERT(DATE,la.LGN_Date) AS ADate, 
+    'Login' ActivityType, 
+    count(*) ActivityAmount
+from AMOS360.amos.TBL_User u
+---------------------------------------
+-- 20240621
+INNER JOIN 
+    (
+    select ID, UserName from [AMOS360].[amos].[AspNetUsers]
+    --Union    
+    --Select UserID, UserName  from LW_AMOS.dbo.aspnet_Users
+     ) uu
+    on u.USE_MembershipUserId = uu.Id
+----------------------------------------
+join AMOS360.amos.TBL_LoginAttempt la 
+    on la.LGN_Username = uu.UserName
+join (
+    select distinct ua.MUA_AccountId, 
+    ua.MUA_UserId 
+    from AMOS360.amos.MTBL_User_Account ua
+    ) accounts 
+    on accounts.MUA_UserId = u.USE_Id -- Count a login for all accounts the user has access to
+where u.USE_UserTypeId = 3 
+and la.LGN_Successful = 1 -- Login successful
+and la.LGN_Source = 1 -- Website only
+group by 
+    accounts.MUA_AccountId, 
+    u.USE_Id, 
+    CONVERT(DATE,la.LGN_Date)
+;
+WITH
+--cte_sr2
+--AS
+--(
+--SELECT
+--                 cp.CustomerID
+--                ,cp.CustomerName
+--                ,cp.CompanyName,cp.Alias
+--                ,cp.AccountNumber
+--                ,sp.[Sales Rep]
+--FROM LW_AMOS.dbo.Customer_Profile cp
+---- sales rep
+--LEFT JOIN 
+--(
+--            SELECT 
+--                eeu.EmpAssignmentID 
+--                ,eeu.Entityid 
+--                ,ee.UserID 
+--                ,sp.FirstName + ' ' + sp.LastName as 'Sales Rep'
+--            FROM
+--                (
+--                -- gets unique employee assignment id per customer
+--                SELECT  
+--                                max(ee.EmployeeAssignmentID) as EmpAssignmentID
+--                                ,ee.EntityID
+--                FROM LW_AMOS.dbo.EmployeeAssignment_Entity ee
+--                WHERE ee.RoleFunctionID = 8
+--                AND ee.EntityTypeID = 1
+--                AND ee.IsActive = 1
+--                --and ee.EntityID = 36
+--                GROUP BY ee.EntityID
+--                )  eeu
+--                -- get the userid associated with the assignment id
+--                INNER JOIN LW_AMOS.dbo.EmployeeAssignment_Entity ee
+--                ON eeu.EmpAssignmentID = ee.EmployeeAssignmentID 
+--                -- get user first and last name
+--                INNER JOIN LW_AMOS.dbo.[Security_UserProfile] sp
+--                ON ee.UserID = sp.UserID
+--            ) sp
+--            ON cp.CustomerID = sp.EntityID
+--)
+--,
+cte_MasterTable
+AS
+(
+SELECT 
+     mt.MAL_AccountId AS MasterAccountNumber
+    ,mt.ACC_Name MasterAccountName
+    ,lp.[MAL_AccountId] AS AccountId
+    ,a.ACC_Name AS AccountName
+    ,lp.[MAL_LeasePlusAccount] AS AccountNumber
+FROM [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+inner join amos.TBL_Account a
+    on MAL_AccountId = ACC_Id
+left JOIN 
+(
+    SELECT 
+        lp.[MAL_AccountId]
+        ,a.ACC_Name
+        ,lp.[MAL_LeasePlusAccount]
+    FROM [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+    inner join amos.TBL_Account a
+    on MAL_AccountId = ACC_Id
+    where 
+    a.ACC_Name not like '%MASTER%ACCOUNT%' 
+        and a.ACC_Name not like '%test%'
+        and a.ACC_IsActive = 1
+    ) mt
+    ON lp.[MAL_LeasePlusAccount] = mt.MAL_LeasePlusAccount
+where
+    a.ACC_Name not like '%MASTER%'
+        and a.ACC_IsActive = 1
+)
+
+SELECT distinct
+    -- Account data
+    a.ACC_Id as [AMOS Account Id]--2
+    --------------------------------------------------------------------------------------
+    -- LW_AMOS
+    --,sr2.AccountNumber sr2_AccountNumber --3,
+    ,MAL_LeasePlusAccount AccountNumber--3
+    --------------------------------------------------------------------------------------
+    ,
+    a.ACC_Name as [AMOS Account Name], --cp.CustomerName,--4
+    convert(nvarchar(20), a.ACC_CreatedDate, @dateFormat) as [Date Account Created],--5
+    --------------------------------------------------------------------------------------
+    -- LW_AMOS
+    ISNULL((select top 1 concat(u.USE_FirstName, ' ', u.USE_LastName) from amos.TBL_User u where u.USE_Id = a.ACC_SalesRepUserId), 'Unavailable') as [Account Sales Rep],
+    --COALESCE(
+    --    sr2.[Sales Rep],--6
+    --    'Unavailable') as [Account Sales Rep sr2],--sr2.[Sales Rep],
+    -------------------------------------------------------------------------------------
+    -- User data
+    (select 
+        count(distinct u.USE_Id)
+        from AMOS360.amos.TBL_User u 
+        INNER JOIN AMOS360.amos.MTBL_User_Account ua 
+            ON ua.MUA_UserId = u.USE_Id
+        INNER JOIN AMOS360.amos.AspNetUsers anu
+            ON u.USE_MembershipUserId = anu.Id 
+            AND ANU.IsActive = 1
+        -------------------------------------------
+        WHERE ua.MUA_AccountId = a.ACC_Id
+        --and m.IsApproved = 1
+        and u.USE_IsDeleted = 0
+        and u.USE_UserTypeId in (select UserTypeId from @userTypes)
+    ) as [# of Active AMOS Users],--7
+    (select count(*)
+        from AMOS360.amos.TBL_Registration r 
+        where r.REG_IsDeleted = 0
+        and r.REG_HasRegistered = 0
+        and r.REG_UserType in (select UserTypeId from @userTypes)
+        and (REG_AccountList = convert(nvarchar(10), a.ACC_Id)
+             or REG_AccountList like concat(a.ACC_Id, ',%') -- List starts with this account number
+             or REG_AccountList like concat('%,', a.ACC_Id) -- List end with this account number
+             or REG_AccountList like concat('%,', a.ACC_Id, ',%')) -- List contains this account number
+    ) as [# of Pending User Registrations],--7a
+
+    ISNULL(FORMAT(u.maxAdate,'yyyy-MM-dd'),'No Logins') [Last Login],--9
+    -- Lease data
+    (select count(*)
+        from AMOS360.amos.TBL_Contract c
+        where c.con_accountId = a.ACC_Id
+        and c.CON_TemplateTypeId = 4
+        and c.CON_IsDeleted = 0
+        and c.CON_StatusId = 1
+    ) as [# of Active Leases],--10
+    (select count(*)
+        from AMOS360.amos.TBL_Contract c
+        where c.con_accountId = a.ACC_Id
+        and c.CON_TemplateTypeId = 4
+        and c.CON_IsDeleted = 0
+        and c.CON_StatusId = 4
+    ) as [# of Pending Leases],--11
+
+    -- Add next maturity - 3 6 and 12 months count
+    (select isnull(count(*), 'None')
+        from AMOS360.amos.TBL_Contract c
+        where c.CON_AccountId = a.ACC_Id
+        and c.CON_TemplateTypeId = 4
+        and c.CON_IsDeleted = 0
+        and c.CON_StatusId = 1
+        and c.CON_ProjectedEndDate &gt;= DATEFROMPARTS(DATEPART(year, getdate()), DATEPART(MONTH, getdate()), DATEPART(day, getdate())) -- Ends on or after today
+        and DATEADD(month, 3, DATEFROMPARTS(DATEPART(year, getdate()), DATEPART(MONTH, getdate()), DATEPART(day, getdate()))) &gt;= c.CON_ProjectedEndDate -- Ends before X months from today
+    ) as [Leases Maturing - 3 months],--14
+    (select isnull(count(*), 'None')
+        from AMOS360.amos.TBL_Contract c
+        where c.CON_AccountId = a.ACC_Id
+        and c.CON_TemplateTypeId = 4
+        and c.CON_IsDeleted = 0
+        and c.CON_StatusId = 1
+        and DATEADD(month, 3, DATEFROMPARTS(DATEPART(year, getdate()), DATEPART(MONTH, getdate()), DATEPART(day, getdate()))) &gt;= c.CON_ProjectedEndDate
+        and DATEADD(month, 6, DATEFROMPARTS(DATEPART(year, getdate()), DATEPART(MONTH, getdate()), DATEPART(day, getdate()))) &gt;= c.CON_ProjectedEndDate -- Ends before X months from today
+    ) as [Leases Maturing - 6 months],--15
+    (select isnull(count(*), 'None')
+        from AMOS360.amos.TBL_Contract c
+        where c.CON_AccountId = a.ACC_Id
+        and c.CON_TemplateTypeId = 4
+        and c.CON_IsDeleted = 0
+        and c.CON_StatusId = 1
+        and DATEADD(month, 6, DATEFROMPARTS(DATEPART(year, getdate()), DATEPART(MONTH, getdate()), DATEPART(day, getdate()))) &gt;= c.CON_ProjectedEndDate
+        ------------------------------------------------------------------------------------------------------------------------------------------------------
+        and DATEADD(month, 12, DATEFROMPARTS(DATEPART(year, getdate()), DATEPART(MONTH, getdate()), DATEPART(day, getdate()))) &gt;= c.CON_ProjectedEndDate -- Ends before X months from today
+    ) as [Leases Maturing - 12 months],--16
+
+    -- Activity data
+    -- Past 30 days
+    (select isnull(sum(ua.ActivityAmount), 0) from @userActivityByAccountDayType ua where ua.AccountId = a.ACC_Id and DATEDIFF(DAY,ua.ADate, getdate()) &lt;= 30 and ActivityType = 'Login') as [Past 30 Days - User Logins],--17
+    ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+    -- Past 90 days
+    (select isnull(sum(ua.ActivityAmount), 0) from @userActivityByAccountDayType ua where ua.AccountId = a.ACC_Id and DATEDIFF(DAY,ua.ADate, getdate()) &lt;= 90 and ActivityType = 'Login') as [Past 90 Days - User Logins],--17a
+    ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+    ---- 20181128
+    (select isnull(sum(ua.ActivityAmount), 0) from @userActivityByAccountDayType ua where ua.AccountId = a.ACC_Id and DATEDIFF(DAY,ua.ADate, getdate()) &lt;= 90 and ActivityType = 'Ticket') as [Past 90 Days - Tickets],--23
+    ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+    -- All time
+    (select isnull(sum(ua.ActivityAmount), 0) from @userActivityByAccountDayType ua where ua.AccountId = a.ACC_Id and ActivityType = 'Login') as [All Time - User Logins],--24
+    (select isnull(sum(ua.ActivityAmount), 0) from @userActivityByAccountDayType ua where ua.AccountId = a.ACC_Id and ActivityType = 'Packing Slip') as [All Time - Packing Slips]--,--27
+into #cte_rpt --Select * from #cte_rpt
+from AMOS360.amos.TBL_Account a
+LEFT JOIN 
+    (
+    SELECT 
+    AccountId, MIN(u.ADate) minADate,
+    MAX(u.ADate) maxAdate 
+    FROM @userActivityByAccountDayType u
+    GROUP BY AccountId
+    ) u
+    ON a.ACC_Id = u.AccountId
+
+LEFT JOIN [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+    ON a.ACC_Id = MAL_AccountId
+
+--LEFT JOIN cte_sr2 sr2
+--    ON  lp.MAL_IntegrationEntityId = sr2.CustomerID
+
+where a.ACC_IsActive = 1 and a.ACC_IsDeleted = 0 
+-----------------------
+-- test code
+--Select * from #cte_rpt
+-----------------------
+    SELECT
+        r.[AMOS Account Id]
+    INTO #cte_filter
+    FROM #cte_rpt r
+    WHERE r.[AMOS Account Name] NOT LIKE '%Master Account%'
+    GROUP BY r.[AMOS Account Id]
+    HAVING COUNT(r.[AMOS Account Id])&gt;1
+
+SELECT 
+    r.[AMOS Account Id],--2
+    r. AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    r.[All Time - Packing Slips]--27
+INTO #no_master
+FROM #cte_rpt r
+WHERE r.[AMOS Account Name] NOT LIKE '%Master Account%'
+AND r.[AMOS Account Id] IN
+    (
+    SELECT
+    r.[AMOS Account Id]
+    FROM #cte_filter r
+    )
+------------)
+;
+WITH
+cte_rpt
+AS
+(
+SELECT DISTINCT 
+    1 flag,
+    r.[AMOS Account Id],--2
+    LTRIM(s.AccountNumber) AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    r.[All Time - Packing Slips]--27
+FROM #no_master r
+INNER JOIN 
+(
+SELECT DISTINCT [AMOS Account Id] ,
+STUFF((Select ', '+AccountNumber
+        FROM #no_master T1
+where T1.[AMOS Account Id]=T2.[AMOS Account Id]
+FOR XML PATH('')),1,1,'') AccountNumber from #no_master T2
+) s
+ON r.[AMOS Account Id] = s.[AMOS Account Id]
+WHERE r.[Account Sales Rep] &lt;&gt; 'Unavailable'
+---------------
+UNION 
+SELECT 
+    2 flag,
+    r.[AMOS Account Id],--2
+    r.AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    r.[All Time - Packing Slips]--27
+FROM #cte_rpt r 
+WHERE r.[AMOS Account Name] NOT LIKE '%Master Account%'
+AND r.[AMOS Account Id] NOT IN
+    (
+    SELECT
+    r.[AMOS Account Id]
+    FROM #cte_filter r
+    )
+AND r.AccountNumber IS NOT NULL 
+UNION 
+SELECT distinct
+    4 flag,
+    r.[AMOS Account Id],--2
+    r.AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    r.[All Time - Packing Slips]--27
+FROM #cte_rpt r 
+WHERE 
+    r.[AMOS Account Name] NOT LIKE '%Master Account%'
+AND r.[AMOS Account Id] NOT IN
+    (
+    SELECT
+    r.[AMOS Account Id]
+    FROM #cte_filter r
+    )
+AND r.AccountNumber IS NULL 
+UNION 
+SELECT DISTINCT
+    3 flag,
+    r.[AMOS Account Id],--2
+    '' AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    r.[All Time - Packing Slips]--27
+FROM #cte_rpt r
+WHERE r.[AMOS Account Name] LIKE '%Master Account%'
+AND r.[Account Sales Rep] &lt;&gt; 'Unavailable'
+)
+,
+cte_rpt2
+AS
+(
+SELECT 
+    r.flag,
+    r.[AMOS Account Id],--2
+    r.AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    IIF(flag = 1,r.[Past 30 Days - User Logins],0) User30Login1,
+    IIF(flag = 2,r.[Past 30 Days - User Logins],0) User30Login2,
+    IIF(flag = 3,r.[Past 30 Days - User Logins],0) User30Login3,
+    IIF(flag = 4,r.[Past 30 Days - User Logins],0) User30Login4,
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    IIF(flag = 1,r.[All Time - User Logins],0) AllLogin1,
+    IIF(flag = 2,r.[All Time - User Logins],0) AllLogin2,
+    IIF(flag = 3,r.[All Time - User Logins],0) AllLogin3,
+    IIF(flag = 4,r.[All Time - User Logins],0) AllLogin4,
+    r.[All Time - Packing Slips]--27
+FROM cte_rpt r
+--WHERE r.[AMOS Account Id] IN (277,278,279)
+)
+,
+cte_acct
+AS
+(
+SELECT 
+    m.AcctID Master_AcctID,
+    n.AcctID,
+    n.LW_Acct,
+    a.ACC_Name Acct_Name
+FROM --cte_not_master n
+    (
+    SELECT  
+        a.MAL_AccountId AcctID,
+        a.MAL_LeasePlusAccount LW_Acct
+    FROM amos.MTBL_Account_LeasePlus a
+    INNER JOIN amos.MTBL_Account_LeasePlus b
+        ON a.MAL_AccountId = b.MAL_AccountId 
+        AND a.MAL_AccountId NOT IN 
+            (
+            SELECT [ACC_Id]
+            FROM amos.TBL_Account
+            WHERE ACC_Name LIKE '%MASTER ACCOUNT%'
+            )
+    ) n
+LEFT JOIN --cte_master m
+(
+SELECT  
+    a.MAL_AccountId AcctID,
+    a.MAL_LeasePlusAccount LW_Acct
+FROM amos.MTBL_Account_LeasePlus a
+WHERE a.MAL_AccountId  IN 
+        (
+        SELECT [ACC_Id]
+        FROM amos.TBL_Account
+        WHERE ACC_Name LIKE '%MASTER ACCOUNT%'
+        )
+) m
+    ON m.LW_Acct = n.LW_Acct
+INNER JOIN amos.TBL_Account a
+    ON n.AcctID = a.ACC_Id
+UNION
+SELECT 
+    ACC_Id Master_AcctID,
+    ACC_Id,
+    '' LW_Acct,
+    ACC_Name Acct_Name
+FROM amos.TBL_Account
+WHERE ACC_Name LIKE '%MASTER ACCOUNT%'
+)
+,
+cte_Login3
+AS
+(
+SELECT 
+    a.Master_AcctID,
+    r.[AMOS Account Id],
+    IIF(flag = 3,r.[Past 30 Days - User Logins],0) User30Login3,
+    IIF(flag = 3,r.[Past 90 Days - User Logins],0) User90Login3,
+    IIF(flag = 3,r.[All Time - User Logins],0) AS AllLogin3
+FROM cte_rpt2 r
+left JOIN cte_acct a
+    ON r.[AMOS Account Id] = a.AcctID
+)
+SELECT 
+    --r.flag,
+    a.Master_AcctID,--1
+    r.[AMOS Account Id],--2
+    r.AccountNumber,--3
+    r.[AMOS Account Name],--4
+    r.[Date Account Created],--5
+    r.[Account Sales Rep],--6
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    IIF    (ISNUMERIC(LEFT(r.[Last Login],1))=1,LEFT(RIGHT(r.[Last Login],5),2)+'/'+RIGHT(r.[Last Login],2)+'/'+LEFT(r.[Last Login],4),r.[Last Login]) AS [Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    IIF(a.Master_AcctID &lt;&gt; 0, m.User30Login3, r.[Past 30 Days - User Logins]) [Past 30 Days - User Logins],--17
+    IIF(a.Master_AcctID &lt;&gt; 0, m.User90Login3, r.[Past 90 Days - User Logins]) [Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    IIF(a.Master_AcctID &lt;&gt; 0, m.AllLogin3, r.[All Time - User Logins]) [All Time - User Logins],--24
+    r.[All Time - Packing Slips] --27
+    ,t.ACC_IsActive
+INTO #cte_rpt3
+FROM cte_rpt2 r
+LEFT JOIN cte_acct a
+    ON r.[AMOS Account Id] = a.AcctID
+LEFT JOIN cte_Login3 m
+    ON a.Master_AcctID = m.Master_AcctID
+    AND r.[AMOS Account Id] = m.[AMOS Account Id]
+INNER JOIN [AMOS360].[amos].[TBL_Account] t
+    ON t.[ACC_Id] = r.[AMOS Account Id]
+    AND t.ACC_IsActive=1
+ORDER BY r.[AMOS Account Name]
+---------------------------------------------
+--20251031 rev account logic
+;
+WITH
+cte_Acct_Master
+AS
+	(
+	SELECT DISTINCT 1 flag,
+	 a.ACC_Id Master_ACC_Id
+	,a.ACC_Id
+		,'' AccountNumber
+		,a.ACC_SalesRepUserId 
+		,u.SalesRep [Sales Rep]
+		,a.ACC_Name AccountName
+	FROM [AMOS360].[amos].[TBL_Account] a
+	inner JOIN [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+		ON A.ACC_Id = lp.MAL_AccountId
+	left JOIN 
+		(
+		SELECT [USE_Id]
+			  ,[USE_FirstName]+SPACE(1)+[USE_LastName] SalesRep
+		FROM [AMOS360].[amos].[TBL_User]
+		) u
+		ON a.ACC_SalesRepUserId = u.USE_Id
+	WHERE 
+	a.ACC_IsActive = 1 
+	and  a.ACC_Name LIKE '%MASTER%'
+	)
+	,
+cte_Acct_Master_filter
+AS
+	(
+	SELECT DISTINCT 
+		a.ACC_Id
+		,lp.MAL_LeasePlusAccount AccountNumber
+	FROM [AMOS360].[amos].[TBL_Account] a
+	inner JOIN [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+		ON A.ACC_Id = lp.MAL_AccountId
+		AND a.ACC_IsDeleted=0
+	left JOIN 
+		(
+		SELECT [USE_Id]
+			  ,[USE_FirstName]+SPACE(1)+[USE_LastName] SalesRep
+		FROM [AMOS360].[amos].[TBL_User]
+		) u
+		ON a.ACC_SalesRepUserId = u.USE_Id
+	WHERE 
+	a.ACC_IsActive = 1 
+	and  a.ACC_Name LIKE '%MASTER%'
+	)
+,
+cte_Acct_Master_Member
+AS
+	(
+		SELECT DISTINCT 2 flag,
+		 c.ACC_Id MASTER_ACC_Id
+		,a.ACC_Id
+			,lp.MAL_LeasePlusAccount AccountNumber
+			,a.ACC_SalesRepUserId 
+			,u.SalesRep [Sales Rep]
+			,a.ACC_Name AccountName
+		FROM [AMOS360].[amos].[TBL_Account] a
+		inner JOIN [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+			ON A.ACC_Id = lp.MAL_AccountId
+			AND a.ACC_IsDeleted=0
+		left JOIN 
+			(
+			SELECT [USE_Id]
+				  ,[USE_FirstName]+SPACE(1)+[USE_LastName] SalesRep
+			FROM [AMOS360].[amos].[TBL_User]
+			) u
+			ON a.ACC_SalesRepUserId = u.USE_Id
+	INNER JOIN cte_Acct_MASTER_filter c
+			ON lp.MAL_LeasePlusAccount = c.AccountNumber
+		WHERE 
+		a.ACC_IsActive = 1 
+		and  a.ACC_Name NOT LIKE '%MASTER%'
+	)
+-----------------------------------
+-- test code
+	--SELECT * FROM cte_Acct_Master_Member
+-----------------------------------
+,
+cte_Acct_not_Master
+AS
+	(
+	SELECT DISTINCT 3 flag,
+		'' MASTER_ACC_Id
+		,a.ACC_Id
+			,lp.MAL_LeasePlusAccount AccountNumber
+			,a.ACC_SalesRepUserId 
+			,u.SalesRep [Sales Rep]
+			,a.ACC_Name AccountName
+		FROM [AMOS360].[amos].[TBL_Account] a
+		inner JOIN [AMOS360].[amos].[MTBL_Account_LeasePlus] lp
+			ON A.ACC_Id = lp.MAL_AccountId
+			AND a.ACC_IsDeleted=0
+		left JOIN 
+			(
+			SELECT [USE_Id]
+				  ,[USE_FirstName]+SPACE(1)+[USE_LastName] SalesRep
+			FROM [AMOS360].[amos].[TBL_User]
+			) u
+			ON a.ACC_SalesRepUserId = u.USE_Id
+		WHERE 
+		a.ACC_IsActive = 1 
+		AND  a.ACC_Name NOT LIKE '%MASTER%'
+		AND lp.MAL_LeasePlusAccount NOT IN 
+		(SELECT AccountNumber FROM cte_Acct_Master_Member)
+	)
+,
+cte_Acct_rev
+AS
+	(
+	SELECT a.flag,
+		 IIF(STR(a.MASTER_ACC_Id)=0,'',LTRIM(STR(a.MASTER_ACC_Id))) [Master Account Id]
+		,a.ACC_Id [AMOS Account Id]
+		,a.AccountNumber [AMOS Account Number]
+		,ISNULL(a.[Sales Rep],'') [Account Sales Rep]
+		,a.AccountName
+	FROM 
+		(		
+		SELECT flag,-- not Master account member
+			 MASTER_ACC_Id
+			,ACC_Id
+			,AccountNumber
+			,ACC_SalesRepUserId 
+			,[Sales Rep]
+			,AccountName
+		FROM cte_Acct_not_Master 
+		UNION
+		SELECT flag,-- Master accounts
+			 MASTER_ACC_Id
+			,ACC_Id
+			,AccountNumber
+			,ACC_SalesRepUserId 
+			,[Sales Rep]
+			,AccountName
+		FROM cte_Acct_Master 
+		UNION
+		SELECT flag,-- Master account member
+			 MASTER_ACC_Id
+			,ACC_Id
+			,AccountNumber
+			,ACC_SalesRepUserId 
+			,[Sales Rep]
+			,AccountName
+		FROM cte_Acct_Master_Member
+		) a	
+	)
+--ORDER BY 
+--	MASTER_ACC_Id,
+--	AccountNumber,
+--	ACC_Id
+-----------------------
+--test code
+--SELECT 	 
+--	 flag
+--	,[Master Account Id]
+--	,[AMOS Account Id]
+--	,[AMOS Account Number]
+--	,[Account Sales Rep]
+--	,AccountName
+--FROM cte_Acct_rev
+-----------------------
+---------------------------------------------
+SELECT distinct 
+	--'rpt' rLOGIC,
+	--a.LOGIC aLOGIC,
+ --   r.Master_AcctID rMaster_AcctID,
+	--a.[Master Account Id] [aMaster Account Id],--1
+	COALESCE(r.Master_AcctID, a.[Master Account Id], '')  [Master Account Id],
+	--------------------------------------------------------------------------
+	--r.[AMOS Account Id] [rAMOS Account Id], 
+ --   CASE a.[AMOS Account Id]
+	--	WHEN 6 THEN 6
+	--	ELSE r.[AMOS Account Id] 
+	--	END [rAMOS Account Id], 
+	--a.[AMOS Account Id] [aAMOS Account Id],--2
+
+	COALESCE(r.[AMOS Account Id], a.[AMOS Account Id], '') [AMOS Account Id],
+	--------------------------------------------------------------------------
+ --   r.AccountNumber rAccountNumber, 
+	--a.[AMOS Account Number] [aAMOS Account Number],--3
+    CASE a.[AMOS Account Id]
+		WHEN 6 THEN 'TOL010,TRA015,TRA020'	
+		ELSE COALESCE(r.AccountNumber, a.[AMOS Account Number], '') 
+		END [AMOS Account Number],
+	--------------------------------------------------------------------------
+ --   r.[AMOS Account Name] [rAMOS Account Name],
+	--a.AccountName aAccountName,--4
+	COALESCE(r.[AMOS Account Name], a.AccountName, '') [AMOS Account Name],
+	--------------------------------------------------------------------------
+    r.[Date Account Created],--5
+    ISNULL(r.[Account Sales Rep],'') [Account Sales Rep],--6
+	--a.[Account Sales Rep],
+    r.[# of Active AMOS Users],--7
+    r.[# of Pending User Registrations],--7a
+    r.[Last Login],--9
+    r.[# of Active Leases],--10
+    r.[# of Pending Leases],--11
+    r.[Leases Maturing - 3 months],--14
+    r.[Leases Maturing - 6 months],--15
+    r.[Leases Maturing - 12 months],--16
+    r.[Past 30 Days - User Logins],--17
+    r.[Past 90 Days - User Logins],--17a
+    r.[Past 90 Days - Tickets],--23
+    r.[All Time - User Logins],--24
+    r.[All Time - Packing Slips] --27
+--a.flag
+FROM #cte_rpt3 r 
+FULL JOIN
+	(
+	SELECT 'acct' LOGIC,
+		 flag
+		,[Master Account Id]
+		,[AMOS Account Id]
+		,[AMOS Account Number]
+		,[Account Sales Rep]
+		,AccountName
+	FROM cte_Acct_rev
+	) a
+	ON 
+	r.[AMOS Account Id] = a.[AMOS Account Id]
+    AND 
+	r.AccountNumber = a.[AMOS Account Number]
+    AND 
+	r.[AMOS Account Name] = A.AccountName
+
+--where r.Master_AcctID in (287,420,2049,3340) 
+--or a.[Master Account Id] in (287,420,2049,3340)
+--OR a.AccountName LIKE ('MASTER%')
+
+--where r.[AMOS Account Id]= 287 or a.[AMOS Account Id]=287
+--WHERE COALESCE(r.[AMOS Account Name], a.AccountName, '') LIKE ('%MASTER%')
+--WHERE COALESCE(r.[AMOS Account Id], a.[AMOS Account Id], '') = 6
+
+WHERE a.[AMOS Account Id] NOT IN (1,5,20,64,117,123,124,125,162,267,320,2865)
+--AND r.Master_AcctID IN (2377) --
+AND a.[Master Account Id] NOT IN (2028,2049)
+--AND r.Master_AcctID = 37
+Order by 
+	COALESCE(r.Master_AcctID, a.[Master Account Id], ''), 
+	COALESCE(r.[AMOS Account Id], a.[AMOS Account Id], '')
+
+DROP TABLE #cte_rpt 
+DROP TABLE #cte_filter
+DROP TABLE #no_master
+DROP TABLE #cte_rpt3
+
+
+--end -- sproc</CommandText>
+        <rd:UseGenericDesigner>true</rd:UseGenericDesigner>
+      </Query>
+      <Fields>
+        <Field Name="Master_Account_Id">
+          <DataField>Master Account Id</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="AMOS_Account_Id">
+          <DataField>AMOS Account Id</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="AMOS_Account_Number">
+          <DataField>AMOS Account Number</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="AMOS_Account_Name">
+          <DataField>AMOS Account Name</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Date_Account_Created">
+          <DataField>Date Account Created</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="Account_Sales_Rep">
+          <DataField>Account Sales Rep</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ID__of_Active_AMOS_Users">
+          <DataField># of Active AMOS Users</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="ID__of_Pending_User_Registrations">
+          <DataField># of Pending User Registrations</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Last_Login">
+          <DataField>Last Login</DataField>
+          <rd:TypeName>System.String</rd:TypeName>
+        </Field>
+        <Field Name="ID__of_Active_Leases">
+          <DataField># of Active Leases</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="ID__of_Pending_Leases">
+          <DataField># of Pending Leases</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Leases_Maturing___3_months">
+          <DataField>Leases Maturing - 3 months</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Leases_Maturing___6_months">
+          <DataField>Leases Maturing - 6 months</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Leases_Maturing___12_months">
+          <DataField>Leases Maturing - 12 months</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Past_30_Days___User_Logins">
+          <DataField>Past 30 Days - User Logins</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Past_90_Days___User_Logins">
+          <DataField>Past 90 Days - User Logins</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="Past_90_Days___Tickets">
+          <DataField>Past 90 Days - Tickets</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="All_Time___User_Logins">
+          <DataField>All Time - User Logins</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+        <Field Name="All_Time___Packing_Slips">
+          <DataField>All Time - Packing Slips</DataField>
+          <rd:TypeName>System.Int32</rd:TypeName>
+        </Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <ReportSections>
+    <ReportSection>
+      <Body>
+        <ReportItems>
+          <Textbox Name="textbox1">
+            <CanGrow>true</CanGrow>
+            <KeepTogether>true</KeepTogether>
+            <Paragraphs>
+              <Paragraph>
+                <TextRuns>
+                  <TextRun>
+                    <Value>Customer Activity Report rev</Value>
+                    <Style>
+                      <FontFamily>Segoe UI Light</FontFamily>
+                      <FontSize>24pt</FontSize>
+                      <FontWeight>Bold</FontWeight>
+                    </Style>
+                  </TextRun>
+                </TextRuns>
+                <Style />
+              </Paragraph>
+            </Paragraphs>
+            <rd:DefaultName>textbox1</rd:DefaultName>
+            <Height>0.43in</Height>
+            <Width>19in</Width>
+            <Style>
+              <PaddingLeft>2pt</PaddingLeft>
+              <PaddingRight>2pt</PaddingRight>
+              <PaddingTop>2pt</PaddingTop>
+              <PaddingBottom>2pt</PaddingBottom>
+            </Style>
+          </Textbox>
+          <Tablix Name="table1">
+            <TablixBody>
+              <TablixColumns>
+                <TablixColumn>
+                  <Width>1.9375in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>3in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.46875in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.89583in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.69792in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.72917in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.97917in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.59375in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.55208in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.70833in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.10417in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.125in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2.14583in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>2in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.69792in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.64583in</Width>
+                </TablixColumn>
+                <TablixColumn>
+                  <Width>1.73958in</Width>
+                </TablixColumn>
+              </TablixColumns>
+              <TablixRows>
+                <TablixRow>
+                  <Height>0.22in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox2">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Master Account Number</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox2</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Textbox21">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>AMOS Account Name</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Textbox21</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox3">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>AMOS Account Id</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox3</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox4">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>AMOS Account Number</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox4</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox6">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Date Account Created</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Format>d</Format>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox6</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox7">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Account Sales Rep</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox7</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox8">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>ID of Active AMOS Users</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox8</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox9">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>ID of Pending User Registrations</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox9</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox10">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Last Login</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox10</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox11">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>ID of Active Leases</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox11</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox12">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>ID of Pending Leases</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox12</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox13">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Leases Maturing 3 months</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox13</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox14">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Leases Maturing 6 months</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox14</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox15">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Leases Maturing 12 months</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox15</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox16">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Past 30 Days User Logins</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Right</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox16</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox17">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Past 90 Days User Logins</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox17</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox18">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>Past 90 Days Tickets</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox18</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox19">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>All Time User Logins</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox19</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="textbox20">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>All Time Packing Slips</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <FontSize>11pt</FontSize>
+                                    <FontWeight>Bold</FontWeight>
+                                    <Color>White</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style>
+                                <FontFamily />
+                                <TextAlign>Left</TextAlign>
+                              </Style>
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>textbox20</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <BackgroundColor>CornflowerBlue</BackgroundColor>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+                <TablixRow>
+                  <Height>0.21in</Height>
+                  <TablixCells>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Master_Account_Id">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Master_Account_Id.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Master_Account_Id</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AMOS_Account_Name1">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AMOS_Account_Name.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AMOS_Account_Name1</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AMOS_Account_Id">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AMOS_Account_Id.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AMOS_Account_Id</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="AMOS_Account_Number">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!AMOS_Account_Number.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>AMOS_Account_Number</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Date_Account_Created">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Date_Account_Created.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Date_Account_Created</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Account_Sales_Rep">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Account_Sales_Rep.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Account_Sales_Rep</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ID__of_Active_AMOS_Users">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ID__of_Active_AMOS_Users.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ID__of_Active_AMOS_Users</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ID__of_Pending_User_Registrations">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ID__of_Pending_User_Registrations.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ID__of_Pending_User_Registrations</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Last_Login">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Last_Login.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Last_Login</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ID__of_Active_Leases">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ID__of_Active_Leases.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ID__of_Active_Leases</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="ID__of_Pending_Leases">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!ID__of_Pending_Leases.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>ID__of_Pending_Leases</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Leases_Maturing___3_months">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Leases_Maturing___3_months.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Leases_Maturing___3_months</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Leases_Maturing___6_months">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Leases_Maturing___6_months.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Leases_Maturing___6_months</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Leases_Maturing___12_months">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Leases_Maturing___12_months.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Leases_Maturing___12_months</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Past_30_Days___User_Logins">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Past_30_Days___User_Logins.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Past_30_Days___User_Logins</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Past_90_Days___User_Logins">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Past_90_Days___User_Logins.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Past_90_Days___User_Logins</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="Past_90_Days___Tickets">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!Past_90_Days___Tickets.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>Past_90_Days___Tickets</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="All_Time___User_Logins">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!All_Time___User_Logins.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>All_Time___User_Logins</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                    <TablixCell>
+                      <CellContents>
+                        <Textbox Name="All_Time___Packing_Slips">
+                          <CanGrow>true</CanGrow>
+                          <KeepTogether>true</KeepTogether>
+                          <Paragraphs>
+                            <Paragraph>
+                              <TextRuns>
+                                <TextRun>
+                                  <Value>=Fields!All_Time___Packing_Slips.Value</Value>
+                                  <Style>
+                                    <FontFamily />
+                                    <Color>#333333</Color>
+                                  </Style>
+                                </TextRun>
+                              </TextRuns>
+                              <Style />
+                            </Paragraph>
+                          </Paragraphs>
+                          <rd:DefaultName>All_Time___Packing_Slips</rd:DefaultName>
+                          <Style>
+                            <Border>
+                              <Color>LightGrey</Color>
+                              <Style>Solid</Style>
+                            </Border>
+                            <TopBorder>
+                              <Width>1pt</Width>
+                            </TopBorder>
+                            <LeftBorder>
+                              <Width>1pt</Width>
+                            </LeftBorder>
+                            <RightBorder>
+                              <Width>1pt</Width>
+                            </RightBorder>
+                            <FontFamily />
+                            <PaddingLeft>2pt</PaddingLeft>
+                            <PaddingRight>2pt</PaddingRight>
+                            <PaddingTop>2pt</PaddingTop>
+                            <PaddingBottom>2pt</PaddingBottom>
+                          </Style>
+                        </Textbox>
+                      </CellContents>
+                    </TablixCell>
+                  </TablixCells>
+                </TablixRow>
+              </TablixRows>
+            </TablixBody>
+            <TablixColumnHierarchy>
+              <TablixMembers>
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+                <TablixMember />
+              </TablixMembers>
+            </TablixColumnHierarchy>
+            <TablixRowHierarchy>
+              <TablixMembers>
+                <TablixMember>
+                  <KeepWithGroup>After</KeepWithGroup>
+                  <RepeatOnNewPage>true</RepeatOnNewPage>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+                <TablixMember>
+                  <Group Name="table1_Details_Group">
+                    <DataElementName>Detail</DataElementName>
+                  </Group>
+                  <TablixMembers>
+                    <TablixMember />
+                  </TablixMembers>
+                  <DataElementName>Detail_Collection</DataElementName>
+                  <DataElementOutput>Output</DataElementOutput>
+                  <KeepTogether>true</KeepTogether>
+                </TablixMember>
+              </TablixMembers>
+            </TablixRowHierarchy>
+            <DataSetName>DataSet1</DataSetName>
+            <Top>0.43in</Top>
+            <Height>0.43in</Height>
+            <Width>36.02083in</Width>
+            <ZIndex>1</ZIndex>
+            <Style />
+          </Tablix>
+        </ReportItems>
+        <Height>0.86in</Height>
+        <Style />
+      </Body>
+      <Width>36.02083in</Width>
+      <Page>
+        <LeftMargin>1in</LeftMargin>
+        <RightMargin>1in</RightMargin>
+        <TopMargin>1in</TopMargin>
+        <BottomMargin>1in</BottomMargin>
+        <Style />
+      </Page>
+    </ReportSection>
+  </ReportSections>
+  <ReportParametersLayout>
+    <GridLayoutDefinition>
+      <NumberOfColumns>4</NumberOfColumns>
+      <NumberOfRows>2</NumberOfRows>
+    </GridLayoutDefinition>
+  </ReportParametersLayout>
+  <Language>en-US</Language>
+  <ConsumeContainerWhitespace>true</ConsumeContainerWhitespace>
+  <rd:ReportUnitType>Inch</rd:ReportUnitType>
+  <rd:ReportID>3a257723-553a-4d6c-9087-fdee6503b502</rd:ReportID>
+</Report>
