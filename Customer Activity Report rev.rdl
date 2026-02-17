@@ -7,19 +7,15 @@
     </am:CreatedBy>
     <am:UpdatedBy>
       <am:Name>SSDTRS</am:Name>
-      <am:Version>17.14.36414.22</am:Version>
+      <am:Version>17.14.36804.6</am:Version>
     </am:UpdatedBy>
-    <am:LastModifiedTimestamp>2025-11-04T17:21:29.4938356Z</am:LastModifiedTimestamp>
+    <am:LastModifiedTimestamp>2026-02-17T16:48:26.2923026Z</am:LastModifiedTimestamp>
   </am:AuthoringMetadata>
   <df:DefaultFontFamily>Segoe UI</df:DefaultFontFamily>
   <AutoRefresh>0</AutoRefresh>
   <DataSources>
     <DataSource Name="DataSource1">
-      <ConnectionProperties>
-        <DataProvider>SQL</DataProvider>
-        <ConnectString>Data Source=a360-db-01;Initial Catalog=AMOS360</ConnectString>
-        <IntegratedSecurity>true</IntegratedSecurity>
-      </ConnectionProperties>
+      <DataSourceReference>AMOS360</DataSourceReference>
       <rd:SecurityType>Integrated</rd:SecurityType>
       <rd:DataSourceID>1ba7adf4-b20a-4002-a0ba-54dfe7ffddb3</rd:DataSourceID>
     </DataSource>

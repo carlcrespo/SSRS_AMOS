@@ -49,13 +49,18 @@
     <Reports>@(Report)</Reports>
   </PropertyGroup>
   <ItemGroup>
+    <DataSource Include="AMOS360.rds" />
+    <DataSource Include="LWDW.rds" />
+    <DataSource Include="LW_AMOS.rds" />
+  </ItemGroup>
+  <ItemGroup>
     <Report Include="Active Customers.rdl" />
     <Report Include="Active User Mailing List.rdl" />
     <Report Include="ActiveUsersReport - Insight.rdl" />
     <Report Include="ActiveUsersReport rev.rdl" />
     <Report Include="ActiveUsersReport.rdl" />
     <Report Include="ActiveUsersReport_Insight_rev.rdl" />
-    <Report Include="Customer Activity Report rev (1).rdl" />
+    <Report Include="Customer Activity Report rev.rdl" />
     <Report Include="CustomerActivityReport.rdl" />
     <Report Include="Employee Assignment.rdl" />
     <Report Include="LeaseDiscrepancyReport.rdl" />
